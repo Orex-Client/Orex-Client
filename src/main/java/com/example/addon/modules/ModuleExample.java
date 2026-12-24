@@ -1,66 +1,104 @@
+
 package com.example.addon.modules;
 
 import com.example.addon.AddonTemplate;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.ColorSetting;
-import meteordevelopment.meteorclient.settings.DoubleSetting;
-import meteordevelopment.meteorclient.settings.Setting;
-import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
-public class ModuleExample extends Module {
-    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-    private final SettingGroup sgRender = this.settings.createGroup("Render");
+import java.util.HashSet;
+import java.util.Set;
 
-    /**
-     * Example setting.
-     * The {@code name} parameter should be in kebab-case.
-     * If you want to access the setting from another class, simply make the setting {@code public}, and use
-     * {@link meteordevelopment.meteorclient.systems.modules.Modules#get(Class)} to access the {@link Module} object.
-     */
-    private final Setting<Double> scale = sgGeneral.add(new DoubleSetting.Builder()
-        .name("scale")
-        .description("The size of the marker.")
-        .defaultValue(2.0d)
-        .range(0.5d, 10.0d)
+public class OreHunter extends Module {
+    private final SettingGroup sgGeneral = settings.getDefaultGroup();
+
+    private final Setting<Integer> range = sgGeneral.add(new IntSetting.Builder()
+        .name("scan-range")
+        .description("Maximum distance to scan for ores.")
+        .defaultValue(16)
+        .range(4, 64)
+        .sliderRange(4, 32)
         .build()
     );
 
-    private final Setting<SettingColor> color = sgRender.add(new ColorSetting.Builder()
-        .name("color")
-        .description("The color of the marker.")
-        .defaultValue(Color.MAGENTA)
+    private final Setting<Boolean> diamond = sgGeneral.add(new BoolSetting.Builder()
+        .name("diamond")
+        .defaultValue(true)
         .build()
     );
 
-    /**
-     * The {@code name} parameter should be in kebab-case.
-     */
-    public ModuleExample() {
-        super(AddonTemplate.CATEGORY, "world-origin", "An example module that highlights the center of the world.");
+    private final Setting<Boolean> ancientDebris = sgGeneral.add(new BoolSetting.Builder()
+        .name("ancient-debris")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> gold = sgGeneral.add(new BoolSetting.Builder()
+        .name("gold")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> iron = sgGeneral.add(new BoolSetting.Builder()
+        .name("iron")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> emerald = sgGeneral.add(new BoolSetting.Builder()
+        .name("emerald")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> redstone = sgGeneral.add(new BoolSetting.Builder()
+        .name("redstone")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Set<BlockPos> foundOres = new HashSet<>();
+    private int scanTimer;
+
+    public OreHunter() {
+        super(AddonTemplate.CATEGORY, "ore-hunter", "Finds nearby ores and records their positions.");
     }
 
-    /**
-     * Example event handling method.
-     * Requires {@link AddonTemplate#getPackage()} to be setup correctly, otherwise the game will crash whenever the module is enabled.
-     */
     @EventHandler
-    private void onRender3d(Render3DEvent event) {
-        // Create & expand the marker object
-        AABB marker = new AABB(BlockPos.ZERO);
-        marker = marker.expandTowards(
-            scale.get() * marker.getXsize(),
-            scale.get() * marker.getYsize(),
-            scale.get() * marker.getZsize()
-        );
+    private void onTick(TickEvent.Pre event) {
+        if (mc.level == null || mc.player == null) return;
 
-        // Render the marker based on the color setting
-        event.renderer.box(marker, color.get(), color.get(), ShapeMode.Both, 0);
+        if (++scanTimer < 10) return;
+        scanTimer = 0;
+
+        foundOres.clear();
+
+        BlockPos center = mc.player.blockPosition();
+        int r = range.get();
+
+        for (BlockPos pos : BlockPos.betweenClosed(
+            center.offset(-r, -r, -r),
+            center.offset(r, r, r)
+        )) {
+            Block block = mc.level.getBlockState(pos).getBlock();
+
+            if (isTargetOre(block)) {
+                foundOres.add(pos.immutable());
+            }
+        }
+    }
+
+    private boolean isTargetOre(Block block) {
+        return (diamond.get() && (block == Blocks.DIAMOND_ORE || block == Blocks.DEEPSLATE_DIAMOND_ORE))
+            || (ancientDebris.get() && block == Blocks.ANCIENT_DEBRIS)
+            || (gold.get() && (block == Blocks.GOLD_ORE || block == Blocks.DEEPSLATE_GOLD_ORE || block == Blocks.NETHER_GOLD_ORE))
+            || (iron.get() && (block == Blocks.IRON_ORE || block == Blocks.DEEPSLATE_IRON_ORE))
+            || (emerald.get() && (block == Blocks.EMERALD_ORE || block == Blocks.DEEPSLATE_EMERALD_ORE))
+            || (redstone.get() && (block == Blocks.REDSTONE_ORE || block == Blocks.DEEPSLATE_REDSTONE_ORE));
     }
 }
