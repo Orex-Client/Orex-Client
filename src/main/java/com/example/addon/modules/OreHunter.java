@@ -12,6 +12,7 @@ import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -569,7 +570,7 @@ public class OreHunter extends Module {
         }
 
         if (bestSlot >= 0) {
-            mc.player.getInventory().selected = bestSlot;
+            mc.player.getInventory().setSelectedSlot(bestSlot);
         }
     }
 
@@ -604,7 +605,12 @@ public class OreHunter extends Module {
         double dy = target.getY() + 0.5 - mc.player.getY();
         double dz = target.getZ() + 0.5 - mc.player.getZ();
 
-        Direction face = Direction.getNearest(dx, dy, dz);
+        Direction face = Direction.getNearest(
+            (int) Math.round(dx * 1000),
+            (int) Math.round(dy * 1000),
+            (int) Math.round(dz * 1000),
+            Direction.UP
+        );
 
         if (!target.equals(miningTarget)) {
             miningTarget = target;
@@ -630,7 +636,7 @@ public class OreHunter extends Module {
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = mc.player.getInventory().getItem(slot);
 
-            if (!stack.isEmpty() && stack.isEdible()) {
+            if (!stack.isEmpty() && stack.get(DataComponents.FOOD) != null) {
                 foodSlot = slot;
                 break;
             }
@@ -638,7 +644,7 @@ public class OreHunter extends Module {
 
         if (foodSlot == -1) return;
 
-        mc.player.getInventory().selected = foodSlot;
+        mc.player.getInventory().setSelectedSlot(foodSlot);
 
         mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
     }
