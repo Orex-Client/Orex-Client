@@ -2,139 +2,99 @@
 package com.example.addon.modules;
 
 import com.example.addon.AddonTemplate;
+
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.*;
 
 public class OreHunter extends Module {
-    private final SettingGroup sgGeneral = settings.getDefaultGroup();
-    private final SettingGroup sgAutomation = settings.createGroup("Automation");
-    private final SettingGroup sgRender = settings.createGroup("Render");
-    private final SettingGroup sgSurvey = settings.createGroup("Surveyor");
 
-    // SCANNER
+    // =========================================================
+    // SETTINGS
+    // =========================================================
+
+    private final SettingGroup sgGeneral = settings.getDefaultGroup();
+    private final SettingGroup sgRender = settings.createGroup("Render");
+    private final SettingGroup sgAutomation = settings.createGroup("Automation");
+    private final SettingGroup sgRoute = settings.createGroup("Route");
 
     private final Setting<Integer> range = sgGeneral.add(
         new IntSetting.Builder()
             .name("scan-range")
             .defaultValue(16)
-            .range(4, 32)
-            .sliderRange(4, 24)
+            .range(4, 48)
+            .sliderRange(4, 32)
             .build()
     );
 
     private final Setting<Integer> scanDelay = sgGeneral.add(
         new IntSetting.Builder()
             .name("scan-delay")
-            .defaultValue(15)
-            .range(5, 100)
+            .defaultValue(10)
+            .range(2, 40)
             .build()
     );
 
     private final Setting<Boolean> diamond = oreSetting("diamond", true);
-    private final Setting<Boolean> ancientDebris = oreSetting("ancient-debris", true);
+    private final Setting<Boolean> debris = oreSetting("ancient-debris", true);
     private final Setting<Boolean> gold = oreSetting("gold", true);
     private final Setting<Boolean> iron = oreSetting("iron", true);
     private final Setting<Boolean> emerald = oreSetting("emerald", true);
     private final Setting<Boolean> redstone = oreSetting("redstone", true);
 
-    // AUTOMATION
-
-    private final Setting<Boolean> autoRoute = sgAutomation.add(
-        new BoolSetting.Builder()
-            .name("auto-route")
-            .description("Automatically follows a calculated route to the target.")
-            .defaultValue(false)
-            .build()
-    );
-
-    private final Setting<Boolean> autoMiner = sgAutomation.add(
-        new BoolSetting.Builder()
-            .name("auto-miner")
-            .description("Automatically mines the selected target when in reach.")
-            .defaultValue(false)
-            .build()
-    );
-
-    private final Setting<Boolean> autoTool = sgAutomation.add(
-        new BoolSetting.Builder()
-            .name("auto-tool")
-            .description("Selects the best hotbar tool for the target block.")
-            .defaultValue(true)
-            .build()
-    );
-
-    private final Setting<Boolean> autoEat = sgAutomation.add(
-        new BoolSetting.Builder()
-            .name("auto-eat")
-            .description("Automatically uses food when hunger is low.")
-            .defaultValue(false)
-            .build()
-    );
-
-    private final Setting<Integer> eatThreshold = sgAutomation.add(
-        new IntSetting.Builder()
-            .name("eat-threshold")
-            .defaultValue(15)
-            .range(1, 19)
-            .build()
-    );
-
-    private final Setting<Boolean> lavaGuard = sgAutomation.add(
+    private final Setting<Boolean> lavaGuard = sgGeneral.add(
         new BoolSetting.Builder()
             .name("lava-guard")
             .defaultValue(true)
             .build()
     );
 
-    private final Setting<Integer> pathLimit = sgAutomation.add(
-        new IntSetting.Builder()
-            .name("path-search-limit")
-            .defaultValue(4000)
-            .range(500, 10000)
+    private final Setting<Boolean> showAll = sgRender.add(
+        new BoolSetting.Builder()
+            .name("show-all-ores")
+            .defaultValue(true)
             .build()
     );
 
-    // RENDER
-
-    private final Setting<Boolean> targetEsp = sgRender.add(
+    private final Setting<Boolean> showTarget = sgRender.add(
         new BoolSetting.Builder()
             .name("target-esp")
             .defaultValue(true)
             .build()
     );
 
-    private final Setting<Boolean> allOreEsp = sgRender.add(
+    private final Setting<Boolean> showRoute = sgRender.add(
         new BoolSetting.Builder()
-            .name("all-ore-esp")
+            .name("show-route")
+            .defaultValue(true)
+            .build()
+    );
+
+    private final Setting<Boolean> showSurvey = sgRender.add(
+        new BoolSetting.Builder()
+            .name("show-survey")
             .defaultValue(false)
             .build()
     );
 
-    private final Setting<Boolean> routeEsp = sgRender.add(
-        new BoolSetting.Builder()
-            .name("route-esp")
-            .defaultValue(true)
-            .build()
-    );
-
-    private final Setting<Boolean> lavaEsp = sgRender.add(
-        new BoolSetting.Builder()
-            .name("lava-esp")
-            .defaultValue(true)
+    private final Setting<SettingColor> oreColor = sgRender.add(
+        new ColorSetting.Builder()
+            .name("ore-color")
+            .defaultValue(new SettingColor(0, 220, 255, 255))
             .build()
     );
 
@@ -145,168 +105,174 @@ public class OreHunter extends Module {
             .build()
     );
 
-    private final Setting<SettingColor> oreColor = sgRender.add(
-        new ColorSetting.Builder()
-            .name("ore-color")
-            .defaultValue(new SettingColor(30, 220, 255, 180))
-            .build()
-    );
-
     private final Setting<SettingColor> routeColor = sgRender.add(
         new ColorSetting.Builder()
             .name("route-color")
-            .defaultValue(new SettingColor(40, 180, 255, 180))
+            .defaultValue(new SettingColor(255, 190, 0, 255))
             .build()
     );
 
-    private final Setting<SettingColor> lavaColor = sgRender.add(
-        new ColorSetting.Builder()
-            .name("lava-color")
-            .defaultValue(new SettingColor(255, 90, 0, 180))
-            .build()
-    );
-
-    // SURVEYOR
-
-    private final Setting<Boolean> rememberOres = sgSurvey.add(
+    private final Setting<Boolean> autoTool = sgAutomation.add(
         new BoolSetting.Builder()
-            .name("remember-ores")
-            .defaultValue(true)
+            .name("auto-tool")
+            .defaultValue(false)
             .build()
     );
 
-    private final Setting<Integer> memoryLimit = sgSurvey.add(
+    private final Setting<Boolean> autoMiner = sgAutomation.add(
+        new BoolSetting.Builder()
+            .name("auto-miner")
+            .defaultValue(false)
+            .build()
+    );
+
+    private final Setting<Boolean> autoEat = sgAutomation.add(
+        new BoolSetting.Builder()
+            .name("auto-eat")
+            .defaultValue(false)
+            .build()
+    );
+
+    private final Setting<Integer> eatThreshold = sgAutomation.add(
         new IntSetting.Builder()
-            .name("memory-limit")
-            .defaultValue(3000)
-            .range(100, 10000)
+            .name("eat-threshold")
+            .defaultValue(14)
+            .range(1, 20)
             .build()
     );
 
+    private final Setting<Integer> routeRadius = sgRoute.add(
+        new IntSetting.Builder()
+            .name("route-radius")
+            .defaultValue(12)
+            .range(4, 24)
+            .build()
+    );
+
+    private final Setting<Integer> maxNodes = sgRoute.add(
+        new IntSetting.Builder()
+            .name("max-path-nodes")
+            .defaultValue(1800)
+            .range(200, 5000)
+            .build()
+    );
+
+    // =========================================================
     // DATA
+    // =========================================================
 
-    private final Set<BlockPos> visibleOres = new HashSet<>();
-    private final Set<BlockPos> rememberedOres = new LinkedHashSet<>();
-    private final Set<BlockPos> visibleLava = new HashSet<>();
-
+    private final Set<BlockPos> foundOres = new HashSet<>();
+    private final Set<BlockPos> surveyedOres = new LinkedHashSet<>();
     private final List<BlockPos> route = new ArrayList<>();
 
     private BlockPos target;
     private BlockPos miningTarget;
 
     private int scanTimer;
-    private int statusTimer;
-    private int routeIndex;
+    private int routeTimer;
 
     private boolean lavaNearby;
-    private boolean miningStarted;
+    private boolean routeFound;
+
+    private String hudStatus = "Initializing";
+    private String seedStatus = "Unavailable";
+
+    private static final int MAX_SURVEY_SIZE = 3000;
 
     public OreHunter() {
         super(
             AddonTemplate.CATEGORY,
             "orex",
-            "OREX autonomous ore survey and mining system."
+            "OREX advanced mining assistant."
         );
     }
 
-    private Setting<Boolean> oreSetting(String name, boolean value) {
+    private Setting<Boolean> oreSetting(String name, boolean enabled) {
         return sgGeneral.add(
             new BoolSetting.Builder()
                 .name(name)
-                .defaultValue(value)
+                .defaultValue(enabled)
                 .build()
         );
     }
 
-    // LIFECYCLE
+    // =========================================================
+    // ACTIVATION
+    // =========================================================
 
     @Override
     public void onActivate() {
-        visibleOres.clear();
-        visibleLava.clear();
-        rememberedOres.clear();
+        foundOres.clear();
+        surveyedOres.clear();
         route.clear();
 
         target = null;
         miningTarget = null;
 
         scanTimer = 0;
-        statusTimer = 0;
-        routeIndex = 0;
+        routeTimer = 0;
 
         lavaNearby = false;
-        miningStarted = false;
+        routeFound = false;
 
-        releaseMovement();
+        hudStatus = "Scanning";
+        seedStatus = "Unavailable";
     }
 
     @Override
     public void onDeactivate() {
-        releaseMovement();
-
-        visibleOres.clear();
-        visibleLava.clear();
-        rememberedOres.clear();
+        foundOres.clear();
+        surveyedOres.clear();
         route.clear();
 
         target = null;
         miningTarget = null;
-        miningStarted = false;
+
+        routeFound = false;
     }
 
+    // =========================================================
     // MAIN TICK
+    // =========================================================
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
-        if (mc.player == null || mc.level == null || mc.gameMode == null) {
-            releaseMovement();
-            return;
-        }
-
-        if (autoEat.get() && handleEating()) {
-            releaseMovement();
-            return;
-        }
+        if (mc.player == null || mc.level == null) return;
 
         if (++scanTimer >= scanDelay.get()) {
             scanTimer = 0;
 
-            scanWorld();
-            selectTarget();
-
-            if (target != null && (autoRoute.get() || autoMiner.get())) {
-                calculateRoute();
-            } else {
-                route.clear();
-                routeIndex = 0;
-            }
+            scanOres();
+            checkLava();
+            updateHUD();
         }
 
-        if (lavaGuard.get() && lavaNearby && autoRoute.get()) {
-            releaseMovement();
-        } else if (autoRoute.get() && target != null) {
-            followRoute();
-        } else {
-            releaseMovement();
+        if (++routeTimer >= 20) {
+            routeTimer = 0;
+            calculateRoute();
+        }
+
+        if (autoTool.get() && target != null) {
+            selectBestTool(target);
+        }
+
+        if (autoEat.get()) {
+            handleAutoEat();
         }
 
         if (autoMiner.get()) {
-            handleMining();
+            handleAutoMiner();
         } else {
-            stopMining();
-        }
-
-        if (++statusTimer >= 20) {
-            statusTimer = 0;
-            updateInfo();
+            miningTarget = null;
         }
     }
 
+    // =========================================================
     // ORE SCANNER
+    // =========================================================
 
-    private void scanWorld() {
-        visibleOres.clear();
-        visibleLava.clear();
+    private void scanOres() {
+        foundOres.clear();
 
         BlockPos center = mc.player.blockPosition();
         int r = range.get();
@@ -316,30 +282,36 @@ public class OreHunter extends Module {
             center.offset(r, r, r)
         )) {
             Block block = mc.level.getBlockState(pos).getBlock();
-            BlockPos p = pos.immutable();
 
-            if (isTargetOre(block)) {
-                visibleOres.add(p);
+            if (!isOre(block)) continue;
 
-                if (rememberOres.get()) {
-                    remember(p);
-                }
-            }
+            BlockPos immutable = pos.immutable();
 
-            if (block == Blocks.LAVA) {
-                visibleLava.add(p);
+            foundOres.add(immutable);
+
+            if (surveyedOres.size() < MAX_SURVEY_SIZE) {
+                surveyedOres.add(immutable);
             }
         }
 
-        lavaNearby = !visibleLava.isEmpty();
+        target = foundOres.stream()
+            .min(Comparator.comparingDouble(pos ->
+                mc.player.distanceToSqr(
+                    pos.getX() + 0.5,
+                    pos.getY() + 0.5,
+                    pos.getZ() + 0.5
+                )
+            ))
+            .orElse(null);
     }
 
-    private boolean isTargetOre(Block block) {
-        return (diamond.get() &&
-            (block == Blocks.DIAMOND_ORE ||
-             block == Blocks.DEEPSLATE_DIAMOND_ORE))
+    private boolean isOre(Block block) {
+        return
+            (diamond.get() &&
+                (block == Blocks.DIAMOND_ORE ||
+                 block == Blocks.DEEPSLATE_DIAMOND_ORE))
 
-            || (ancientDebris.get() &&
+            || (debris.get() &&
                 block == Blocks.ANCIENT_DEBRIS)
 
             || (gold.get() &&
@@ -360,37 +332,57 @@ public class OreHunter extends Module {
                  block == Blocks.DEEPSLATE_REDSTONE_ORE));
     }
 
-    private void remember(BlockPos pos) {
-        rememberedOres.add(pos);
+    // =========================================================
+    // SURVEYOR
+    // =========================================================
 
-        while (rememberedOres.size() > memoryLimit.get()) {
-            Iterator<BlockPos> iterator = rememberedOres.iterator();
+    private void survey() {
+        if (surveyedOres.size() >= MAX_SURVEY_SIZE) return;
 
-            if (!iterator.hasNext()) break;
+        for (BlockPos pos : foundOres) {
+            surveyedOres.add(pos.immutable());
 
-            iterator.next();
-            iterator.remove();
+            if (surveyedOres.size() >= MAX_SURVEY_SIZE) {
+                break;
+            }
         }
     }
 
-    private void selectTarget() {
-        target = visibleOres.stream()
-            .min(Comparator.comparingDouble(pos ->
-                mc.player.distanceToSqr(
-                    pos.getX() + 0.5,
-                    pos.getY() + 0.5,
-                    pos.getZ() + 0.5
-                )
-            ))
-            .orElse(null);
+    // =========================================================
+    // LAVA GUARD
+    // =========================================================
 
-        if (target == null || !target.equals(miningTarget)) {
-            stopMining();
-            miningTarget = null;
+    private void checkLava() {
+        lavaNearby = false;
+
+        if (!lavaGuard.get()) return;
+
+        BlockPos center = mc.player.blockPosition();
+
+        for (BlockPos pos : BlockPos.betweenClosed(
+            center.offset(-4, -3, -4),
+            center.offset(4, 3, 4)
+        )) {
+            Block block = mc.level.getBlockState(pos).getBlock();
+
+            if (block == Blocks.LAVA) {
+                lavaNearby = true;
+                return;
+            }
         }
     }
 
-    // A* PATHFINDING
+    private boolean isDangerous(BlockPos pos) {
+        Block block = mc.level.getBlockState(pos).getBlock();
+
+        return block == Blocks.LAVA ||
+            block == Blocks.FIRE ||
+            block == Blocks.SOUL_FIRE;
+    }
+
+    // =========================================================
+    // A* ROUTE PLANNER
+    // =========================================================
 
     private static class PathNode {
         final BlockPos pos;
@@ -404,236 +396,189 @@ public class OreHunter extends Module {
         }
     }
 
+    private double heuristic(BlockPos a, BlockPos b) {
+        return Math.abs(a.getX() - b.getX())
+            + Math.abs(a.getY() - b.getY())
+            + Math.abs(a.getZ() - b.getZ());
+    }
+
+    private boolean safeNode(BlockPos feet) {
+        BlockPos head = feet.above();
+        BlockPos floor = feet.below();
+
+        if (isDangerous(feet) || isDangerous(head)) {
+            return false;
+        }
+
+        if (!mc.level.getBlockState(feet).isAir()) {
+            return false;
+        }
+
+        if (!mc.level.getBlockState(head).isAir()) {
+            return false;
+        }
+
+        if (mc.level.getBlockState(floor).isAir()) {
+            return false;
+        }
+
+        if (mc.level.getBlockState(floor).getBlock() == Blocks.LAVA) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private List<BlockPos> getNeighbors(BlockPos pos) {
+        List<BlockPos> result = new ArrayList<>();
+
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+        };
+
+        for (int[] direction : directions) {
+            int x = direction[0];
+            int z = direction[1];
+
+            BlockPos same = pos.offset(x, 0, z);
+            BlockPos up = pos.offset(x, 1, z);
+            BlockPos down = pos.offset(x, -1, z);
+
+            if (safeNode(same)) result.add(same);
+            else if (safeNode(up)) result.add(up);
+            else if (safeNode(down)) result.add(down);
+        }
+
+        return result;
+    }
+
     private void calculateRoute() {
         route.clear();
-        routeIndex = 0;
+        routeFound = false;
 
-        if (target == null || mc.player == null || mc.level == null) {
-            return;
-        }
+        if (target == null || mc.player == null) return;
 
         BlockPos start = mc.player.blockPosition();
 
+        BlockPos goal = findGoalNearTarget();
+
+        if (goal == null) {
+            hudStatus = "No safe destination";
+            return;
+        }
+
         PriorityQueue<PathNode> open = new PriorityQueue<>(
-            Comparator.comparingDouble(n -> n.f)
+            Comparator.comparingDouble(node -> node.f)
         );
 
+        Map<BlockPos, BlockPos> cameFrom = new HashMap<>();
         Map<BlockPos, Double> costs = new HashMap<>();
-        Map<BlockPos, BlockPos> parents = new HashMap<>();
 
+        open.add(new PathNode(start, 0, heuristic(start, goal)));
         costs.put(start, 0.0);
-        open.add(new PathNode(start, 0, heuristic(start)));
 
-        int examined = 0;
-        BlockPos goal = null;
+        int visited = 0;
+        boolean reached = false;
 
-        while (!open.isEmpty() && examined < pathLimit.get()) {
+        while (!open.isEmpty() && visited < maxNodes.get()) {
             PathNode current = open.poll();
-            examined++;
+            visited++;
 
-            if (isMiningPosition(current.pos)) {
-                goal = current.pos;
+            if (current.pos.equals(goal)) {
+                reached = true;
                 break;
             }
 
-            Double best = costs.get(current.pos);
+            for (BlockPos neighbor : getNeighbors(current.pos)) {
+                if (Math.abs(neighbor.getX() - start.getX()) > routeRadius.get()) continue;
+                if (Math.abs(neighbor.getZ() - start.getZ()) > routeRadius.get()) continue;
+                if (Math.abs(neighbor.getY() - start.getY()) > routeRadius.get()) continue;
 
-            if (best == null || current.g > best) {
-                continue;
-            }
+                double newCost = costs.get(current.pos) + 1;
 
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos base = current.pos.relative(direction);
+                if (newCost < costs.getOrDefault(neighbor, Double.MAX_VALUE)) {
+                    costs.put(neighbor, newCost);
+                    cameFrom.put(neighbor, current.pos);
 
-                for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos next = base.offset(0, dy, 0);
+                    double f = newCost + heuristic(neighbor, goal);
 
-                    if (!isStandable(next)) continue;
-
-                    double stepCost = dy == 1 ? 1.5 : dy == -1 ? 1.2 : 1.0;
-                    double newCost = current.g + stepCost;
-
-                    if (newCost >= costs.getOrDefault(next, Double.MAX_VALUE)) {
-                        continue;
-                    }
-
-                    costs.put(next, newCost);
-                    parents.put(next, current.pos);
-
-                    open.add(new PathNode(
-                        next,
-                        newCost,
-                        newCost + heuristic(next)
-                    ));
+                    open.add(new PathNode(neighbor, newCost, f));
                 }
             }
         }
 
-        if (goal == null) return;
+        if (!reached) {
+            hudStatus = "Route unavailable";
+            return;
+        }
 
         BlockPos current = goal;
 
-        while (!current.equals(start)) {
+        while (current != null && !current.equals(start)) {
             route.add(current);
-
-            current = parents.get(current);
-
-            if (current == null) {
-                route.clear();
-                return;
-            }
+            current = cameFrom.get(current);
         }
 
         Collections.reverse(route);
+
+        routeFound = true;
+        hudStatus = "Route found: " + route.size() + " nodes";
     }
 
-    private double heuristic(BlockPos pos) {
-        int dx = Math.abs(pos.getX() - target.getX());
-        int dy = Math.abs(pos.getY() - target.getY());
-        int dz = Math.abs(pos.getZ() - target.getZ());
+    private BlockPos findGoalNearTarget() {
+        if (target == null) return null;
 
-        return Math.max(0, dx + dy + dz - 1);
+        BlockPos[] candidates = {
+            target.north(),
+            target.south(),
+            target.east(),
+            target.west(),
+            target.above()
+        };
+
+        for (BlockPos candidate : candidates) {
+            if (safeNode(candidate)) return candidate;
+        }
+
+        return null;
     }
 
-    private boolean isMiningPosition(BlockPos pos) {
-        int dx = Math.abs(pos.getX() - target.getX());
-        int dy = Math.abs(pos.getY() - target.getY());
-        int dz = Math.abs(pos.getZ() - target.getZ());
-
-        return dx <= 1 && dy <= 1 && dz <= 1
-            && !(dx == 0 && dy == 0 && dz == 0);
-    }
-
-    private boolean isStandable(BlockPos feet) {
-        if (mc.level == null) return false;
-
-        BlockPos head = feet.above();
-        BlockPos floor = feet.below();
-
-        var feetState = mc.level.getBlockState(feet);
-        var headState = mc.level.getBlockState(head);
-        var floorState = mc.level.getBlockState(floor);
-
-        if (feetState.getBlock() == Blocks.LAVA ||
-            headState.getBlock() == Blocks.LAVA ||
-            floorState.getBlock() == Blocks.LAVA) {
-            return false;
-        }
-
-        if (!feetState.getFluidState().isEmpty() ||
-            !headState.getFluidState().isEmpty()) {
-            return false;
-        }
-
-        if (!feetState.getCollisionShape(mc.level, feet).isEmpty()) {
-            return false;
-        }
-
-        if (!headState.getCollisionShape(mc.level, head).isEmpty()) {
-            return false;
-        }
-
-        return !floorState.getCollisionShape(mc.level, floor).isEmpty()
-            && floorState.getFluidState().isEmpty();
-    }
-
-    // MOVEMENT
-
-    private void followRoute() {
-        if (route.isEmpty() || routeIndex >= route.size()) {
-            releaseMovement();
-            return;
-        }
-
-        if (lavaGuard.get() && lavaNearby) {
-            releaseMovement();
-            return;
-        }
-
-        BlockPos next = route.get(routeIndex);
-
-        double x = next.getX() + 0.5 - mc.player.getX();
-        double z = next.getZ() + 0.5 - mc.player.getZ();
-
-        double distance = Math.sqrt(x * x + z * z);
-
-        if (distance < 0.35) {
-            routeIndex++;
-
-            if (routeIndex >= route.size()) {
-                releaseMovement();
-                return;
-            }
-
-            next = route.get(routeIndex);
-
-            x = next.getX() + 0.5 - mc.player.getX();
-            z = next.getZ() + 0.5 - mc.player.getZ();
-        }
-
-        float yaw = (float) (Math.toDegrees(Math.atan2(z, x)) - 90.0);
-
-        mc.player.setYRot(yaw);
-
-        mc.options.keyUp.setDown(true);
-        mc.options.keyDown.setDown(false);
-
-        boolean needJump = next.getY() > mc.player.blockPosition().getY();
-
-        mc.options.keyJump.setDown(
-            needJump && mc.player.onGround()
-        );
-    }
-
-    private void releaseMovement() {
-        if (mc.options == null) return;
-
-        mc.options.keyUp.setDown(false);
-        mc.options.keyDown.setDown(false);
-        mc.options.keyLeft.setDown(false);
-        mc.options.keyRight.setDown(false);
-        mc.options.keyJump.setDown(false);
-    }
-
+    // =========================================================
     // AUTO TOOL
+    // =========================================================
 
     private void selectBestTool(BlockPos pos) {
-        if (!autoTool.get() || mc.player == null || mc.level == null) {
-            return;
-        }
+        if (mc.player == null || mc.level == null) return;
 
-        var state = mc.level.getBlockState(pos);
-        var inventory = mc.player.getInventory();
+        BlockState state = mc.level.getBlockState(pos);
 
-        int bestSlot = inventory.selected;
-        float bestSpeed = -1;
+        int bestSlot = -1;
+        float bestSpeed = 1.0f;
 
-        for (int i = 0; i < 9; i++) {
-            ItemStack stack = inventory.getItem(i);
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = mc.player.getInventory().getItem(slot);
+
+            if (stack.isEmpty()) continue;
 
             float speed = stack.getDestroySpeed(state);
 
             if (speed > bestSpeed) {
                 bestSpeed = speed;
-                bestSlot = i;
+                bestSlot = slot;
             }
         }
 
-        inventory.selected = bestSlot;
+        if (bestSlot >= 0) {
+            mc.player.getInventory().selected = bestSlot;
+        }
     }
 
+    // =========================================================
     // AUTO MINER
+    // =========================================================
 
-    private void handleMining() {
-        if (target == null || mc.level == null || mc.player == null) {
-            stopMining();
-            return;
-        }
-
-        if (!isTargetOre(mc.level.getBlockState(target).getBlock())) {
-            stopMining();
-            return;
-        }
+    private void handleAutoMiner() {
+        if (target == null || mc.gameMode == null) return;
 
         double distance = mc.player.distanceToSqr(
             target.getX() + 0.5,
@@ -642,116 +587,135 @@ public class OreHunter extends Module {
         );
 
         if (distance > 20.25) {
+            miningTarget = null;
             return;
         }
 
-        selectBestTool(target);
+        if (!isOre(mc.level.getBlockState(target).getBlock())) {
+            miningTarget = null;
+            return;
+        }
+
+        if (autoTool.get()) {
+            selectBestTool(target);
+        }
 
         double dx = target.getX() + 0.5 - mc.player.getX();
-        double dy = target.getY() + 0.5 - mc.player.getEyeY();
+        double dy = target.getY() + 0.5 - mc.player.getY();
         double dz = target.getZ() + 0.5 - mc.player.getZ();
 
-        float yaw = (float) (
-            Math.toDegrees(Math.atan2(dz, dx)) - 90.0
-        );
+        Direction face = Direction.getNearest(dx, dy, dz);
 
-        float pitch = (float) -Math.toDegrees(
-            Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))
-        );
-
-        mc.player.setYRot(yaw);
-        mc.player.setXRot(pitch);
-
-        if (!miningStarted || !target.equals(miningTarget)) {
+        if (!target.equals(miningTarget)) {
             miningTarget = target;
-            miningStarted = true;
-
-            mc.gameMode.startDestroyBlock(target, Direction.UP);
+            mc.gameMode.startDestroyBlock(target, face);
         } else {
-            mc.gameMode.continueDestroyBlock(target, Direction.UP);
+            mc.gameMode.continueDestroyBlock(target, face);
         }
     }
 
-    private void stopMining() {
-        if (miningStarted && mc.gameMode != null && miningTarget != null) {
-            mc.gameMode.stopDestroyBlock();
-        }
-
-        miningStarted = false;
-        miningTarget = null;
-    }
-
+    // =========================================================
     // AUTO EAT
+    // =========================================================
 
-    private boolean handleEating() {
-        if (mc.player == null || mc.gameMode == null) return false;
+    private void handleAutoEat() {
+        if (mc.player == null || mc.gameMode == null) return;
 
-        int hunger = mc.player.getFoodData().getFoodLevel();
-
-        if (hunger > eatThreshold.get()) return false;
-
-        var inventory = mc.player.getInventory();
-
-        for (int i = 0; i < 9; i++) {
-            ItemStack stack = inventory.getItem(i);
-
-            if (stack.isEmpty() || !stack.isEdible()) continue;
-
-            inventory.selected = i;
-
-            if (!mc.player.isUsingItem()) {
-                mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
-    // STATUS
-
-    private void updateInfo() {
-        if (lavaGuard.get() && lavaNearby) {
-            info("LAVA NEARBY!");
+        if (mc.player.getFoodData().getFoodLevel() > eatThreshold.get()) {
             return;
         }
+
+        int foodSlot = -1;
+
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = mc.player.getInventory().getItem(slot);
+
+            if (!stack.isEmpty() && stack.isEdible()) {
+                foodSlot = slot;
+                break;
+            }
+        }
+
+        if (foodSlot == -1) return;
+
+        mc.player.getInventory().selected = foodSlot;
+
+        mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+    }
+
+    // =========================================================
+    // HUD
+    // =========================================================
+
+    private void updateHUD() {
+        if (mc.player == null) return;
 
         if (target == null) {
-            info(
-                "No target | Survey: " + rememberedOres.size()
-            );
+            info("OREX | No ore found");
             return;
         }
 
-        double distance = Math.sqrt(mc.player.distanceToSqr(
-            target.getX() + 0.5,
-            target.getY() + 0.5,
-            target.getZ() + 0.5
-        ));
+        double dx = target.getX() + 0.5 - mc.player.getX();
+        double dy = target.getY() + 0.5 - mc.player.getY();
+        double dz = target.getZ() + 0.5 - mc.player.getZ();
+
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        String name = mc.level.getBlockState(target)
+            .getBlock()
+            .getName()
+            .getString();
 
         info(String.format(
-            "%s | %.1fm | X:%d Y:%d Z:%d",
-            mc.level.getBlockState(target)
-                .getBlock()
-                .getName()
-                .getString(),
+            "OREX | %s | %.1f blocks | X:%d Y:%d Z:%d | %s",
+            name,
             distance,
             target.getX(),
             target.getY(),
-            target.getZ()
+            target.getZ(),
+            directionName(dx, dz)
         ));
     }
 
+    private String directionName(double dx, double dz) {
+        double angle = Math.toDegrees(Math.atan2(dz, dx));
+
+        if (angle < 0) angle += 360;
+
+        String[] directions = {
+            "East", "South-East", "South", "South-West",
+            "West", "North-West", "North", "North-East"
+        };
+
+        int index = (int) Math.round(angle / 45.0) % 8;
+
+        return directions[index];
+    }
+
+    // =========================================================
+    // SEED INTELLIGENCE
+    // =========================================================
+
+    private void updateSeedStatus() {
+        /*
+         * Multiplayer clients generally cannot read the world seed.
+         * OREX therefore surveys actual loaded blocks instead of
+         * pretending to predict ore positions from an unknown seed.
+         */
+        seedStatus = "Seed unavailable - survey mode active";
+    }
+
+    // =========================================================
     // RENDER
+    // =========================================================
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (mc.level == null || mc.player == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        if (allOreEsp.get()) {
-            for (BlockPos pos : visibleOres) {
-                if (target != null && target.equals(pos)) continue;
+        if (showAll.get()) {
+            for (BlockPos pos : foundOres) {
+                if (pos.equals(target)) continue;
 
                 event.renderer.box(
                     pos,
@@ -763,7 +727,19 @@ public class OreHunter extends Module {
             }
         }
 
-        if (targetEsp.get() && target != null) {
+        if (showSurvey.get()) {
+            for (BlockPos pos : surveyedOres) {
+                event.renderer.box(
+                    pos,
+                    oreColor.get(),
+                    oreColor.get(),
+                    ShapeMode.Lines,
+                    0
+                );
+            }
+        }
+
+        if (showTarget.get() && target != null) {
             event.renderer.box(
                 target,
                 targetColor.get(),
@@ -773,7 +749,7 @@ public class OreHunter extends Module {
             );
         }
 
-        if (routeEsp.get()) {
+        if (showRoute.get() && routeFound) {
             for (BlockPos pos : route) {
                 event.renderer.box(
                     pos,
@@ -784,17 +760,29 @@ public class OreHunter extends Module {
                 );
             }
         }
+    }
 
-        if (lavaEsp.get()) {
-            for (BlockPos pos : visibleLava) {
-                event.renderer.box(
-                    pos,
-                    lavaColor.get(),
-                    lavaColor.get(),
-                    ShapeMode.Lines,
-                    0
-                );
-            }
-        }
+    // =========================================================
+    // INFORMATION
+    // =========================================================
+
+    public int getFoundOreCount() {
+        return foundOres.size();
+    }
+
+    public int getSurveyedOreCount() {
+        return surveyedOres.size();
+    }
+
+    public boolean isLavaNearby() {
+        return lavaNearby;
+    }
+
+    public boolean hasRoute() {
+        return routeFound;
+    }
+
+    public String getSeedStatus() {
+        return seedStatus;
     }
 }
