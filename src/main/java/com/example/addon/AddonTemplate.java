@@ -1,4 +1,3 @@
-
 package com.example.addon;
 
 import com.example.addon.commands.CommandExample;
@@ -16,6 +15,7 @@ import org.slf4j.Logger;
 
 public class AddonTemplate extends MeteorAddon {
     public static final Logger LOG = LogUtils.getLogger();
+
     public static final Category CATEGORY = new Category("OREX");
     public static final HudGroup HUD_GROUP = new HudGroup("OREX");
 
