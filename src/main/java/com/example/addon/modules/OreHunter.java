@@ -36,9 +36,9 @@ public class OreHunter extends Module {
     private final Setting<Integer> range = sgGeneral.add(
         new IntSetting.Builder()
             .name("scan-range")
-            .defaultValue(16)
+            .defaultValue(32)
             .range(4, 48)
-            .sliderRange(4, 32)
+            .sliderRange(8, 40)
             .build()
     );
 
@@ -47,6 +47,15 @@ public class OreHunter extends Module {
             .name("scan-delay")
             .defaultValue(10)
             .range(2, 40)
+            .build()
+    );
+
+    private final Setting<Integer> espRange = sgRender.add(
+        new IntSetting.Builder()
+            .name("esp-range")
+            .defaultValue(64)
+            .range(8, 128)
+            .sliderRange(16, 96)
             .build()
     );
 
@@ -145,8 +154,8 @@ public class OreHunter extends Module {
     private final Setting<Integer> routeRadius = sgRoute.add(
         new IntSetting.Builder()
             .name("route-radius")
-            .defaultValue(12)
-            .range(4, 24)
+            .defaultValue(24)
+            .range(4, 64)
             .build()
     );
 
@@ -222,6 +231,7 @@ public class OreHunter extends Module {
 
     @Override
     public void onDeactivate() {
+        stopMovement();
         foundOres.clear();
         surveyedOres.clear();
         route.clear();
@@ -248,7 +258,7 @@ public class OreHunter extends Module {
             updateHUD();
         }
 
-        if (++routeTimer >= 20) {
+        if (++routeTimer >= 10) {
             routeTimer = 0;
             calculateRoute();
         }
@@ -278,10 +288,16 @@ public class OreHunter extends Module {
         BlockPos center = mc.player.blockPosition();
         int r = range.get();
 
+        long radiusSq = (long) r * r;
         for (BlockPos pos : BlockPos.betweenClosed(
             center.offset(-r, -r, -r),
             center.offset(r, r, r)
         )) {
+            long dx = pos.getX() - center.getX();
+            long dy = pos.getY() - center.getY();
+            long dz = pos.getZ() - center.getZ();
+            if (dx * dx + dy * dy + dz * dz > radiusSq) continue;
+            if (!mc.level.hasChunkAt(pos)) continue;
             Block block = mc.level.getBlockState(pos).getBlock();
 
             if (!isOre(block)) continue;
@@ -406,28 +422,29 @@ public class OreHunter extends Module {
     private boolean safeNode(BlockPos feet) {
         BlockPos head = feet.above();
         BlockPos floor = feet.below();
+        if (isDangerous(feet) || isDangerous(head) || isDangerous(floor)) return false;
+        if (!mc.level.hasChunkAt(feet) || !mc.level.hasChunkAt(head) || !mc.level.hasChunkAt(floor)) return false;
+        if (!isPassableOrMineable(feet) || !isPassableOrMineable(head)) return false;
+        BlockState floorState = mc.level.getBlockState(floor);
+        return !floorState.isAir() && floorState.getFluidState().isEmpty();
+    }
 
-        if (isDangerous(feet) || isDangerous(head)) {
-            return false;
-        }
+    private boolean isPassableOrMineable(BlockPos pos) {
+        BlockState state = mc.level.getBlockState(pos);
+        if (state.isAir()) return true;
+        if (!state.getFluidState().isEmpty()) return false;
+        if (mc.level.getBlockEntity(pos) != null) return false;
+        if (state.getBlock() == Blocks.BEDROCK || state.getBlock() == Blocks.BARRIER
+            || state.getBlock() == Blocks.END_PORTAL || state.getBlock() == Blocks.END_PORTAL_FRAME
+            || state.getBlock() == Blocks.NETHER_PORTAL) return false;
+        return state.getDestroySpeed(mc.level, pos) >= 0;
+    }
 
-        if (!mc.level.getBlockState(feet).isAir()) {
-            return false;
-        }
-
-        if (!mc.level.getBlockState(head).isAir()) {
-            return false;
-        }
-
-        if (mc.level.getBlockState(floor).isAir()) {
-            return false;
-        }
-
-        if (mc.level.getBlockState(floor).getBlock() == Blocks.LAVA) {
-            return false;
-        }
-
-        return true;
+    private BlockPos blockingBlock(BlockPos feet) {
+        if (!mc.level.getBlockState(feet).isAir()) return feet;
+        BlockPos head = feet.above();
+        if (!mc.level.getBlockState(head).isAir()) return head;
+        return null;
     }
 
     private List<BlockPos> getNeighbors(BlockPos pos) {
@@ -579,31 +596,56 @@ public class OreHunter extends Module {
     // =========================================================
 
     private void handleAutoMiner() {
-        if (target == null || mc.gameMode == null) return;
-
-        double distance = mc.player.distanceToSqr(
-            target.getX() + 0.5,
-            target.getY() + 0.5,
-            target.getZ() + 0.5
-        );
-
-        if (distance > 20.25) {
-            miningTarget = null;
+        if (mc.player == null || mc.level == null || mc.gameMode == null || target == null) {
+            stopMovement();
             return;
         }
-
         if (!isOre(mc.level.getBlockState(target).getBlock())) {
             miningTarget = null;
+            stopMovement();
             return;
         }
 
-        if (autoTool.get()) {
-            selectBestTool(target);
+        // Mine only the next obstruction on the planned walking route.
+        if (routeFound && !route.isEmpty()) {
+            BlockPos next = route.get(0);
+            BlockPos obstruction = blockingBlock(next);
+            if (obstruction != null) {
+                double ox = obstruction.getX() + 0.5 - mc.player.getX();
+                double oy = obstruction.getY() + 0.5 - (mc.player.getY() + mc.player.getEyeHeight() * 0.5);
+                double oz = obstruction.getZ() + 0.5 - mc.player.getZ();
+                if (ox * ox + oy * oy + oz * oz > 4.5 * 4.5) {
+                    walkToward(obstruction);
+                } else {
+                    stopMovement();
+                    mineWithinVanillaReach(obstruction);
+                }
+                hudStatus = "Tunneling: " + obstruction.getX() + ", " + obstruction.getY() + ", " + obstruction.getZ();
+                return;
+            }
+            walkToward(next);
+            return;
         }
 
-        double dx = target.getX() + 0.5 - mc.player.getX();
-        double dy = target.getY() + 0.5 - mc.player.getY();
-        double dz = target.getZ() + 0.5 - mc.player.getZ();
+        // If already close enough, mine the ore using normal block interaction range.
+        stopMovement();
+        mineWithinVanillaReach(target);
+    }
+
+    private void mineWithinVanillaReach(BlockPos pos) {
+        if (mc.player == null || mc.gameMode == null || !mc.level.hasChunkAt(pos)) return;
+        BlockState state = mc.level.getBlockState(pos);
+        if (state.isAir() || !state.getFluidState().isEmpty() || isDangerous(pos)) return;
+
+        double dx = pos.getX() + 0.5 - mc.player.getX();
+        double dy = pos.getY() + 0.5 - (mc.player.getY() + mc.player.getEyeHeight() * 0.5);
+        double dz = pos.getZ() + 0.5 - mc.player.getZ();
+        // Conservative vanilla-sized interaction distance; never extend reach.
+        if (dx * dx + dy * dy + dz * dz > 4.5 * 4.5) {
+            miningTarget = null;
+            return;
+        }
+        if (autoTool.get()) selectBestTool(pos);
 
         Direction face = Direction.getNearest(
             (int) Math.round(dx * 1000),
@@ -611,13 +653,42 @@ public class OreHunter extends Module {
             (int) Math.round(dz * 1000),
             Direction.UP
         );
-
-        if (!target.equals(miningTarget)) {
-            miningTarget = target;
-            mc.gameMode.startDestroyBlock(target, face);
+        if (!pos.equals(miningTarget)) {
+            miningTarget = pos.immutable();
+            mc.gameMode.startDestroyBlock(pos, face);
         } else {
-            mc.gameMode.continueDestroyBlock(target, face);
+            mc.gameMode.continueDestroyBlock(pos, face);
         }
+    }
+
+    private void walkToward(BlockPos next) {
+        if (mc.player == null) return;
+        double dx = next.getX() + 0.5 - mc.player.getX();
+        double dz = next.getZ() + 0.5 - mc.player.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        if (horizontal < 0.22 && Math.abs(next.getY() - mc.player.blockPosition().getY()) <= 1) {
+            stopMovement();
+            return;
+        }
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        mc.player.setYRot(yaw);
+        mc.player.setXRot(0.0f);
+        mc.options.keyUp.setDown(true);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
+        mc.options.keyJump.setDown(next.getY() > mc.player.blockPosition().getY());
+        mc.options.keyShift.setDown(false);
+    }
+
+    private void stopMovement() {
+        if (mc == null || mc.options == null) return;
+        mc.options.keyUp.setDown(false);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
+        mc.options.keyJump.setDown(false);
+        mc.options.keyShift.setDown(false);
     }
 
     // =========================================================
@@ -722,6 +793,7 @@ public class OreHunter extends Module {
         if (showAll.get()) {
             for (BlockPos pos : foundOres) {
                 if (pos.equals(target)) continue;
+                if (mc.player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > (double) espRange.get() * espRange.get()) continue;
 
                 event.renderer.box(
                     pos,
@@ -735,6 +807,7 @@ public class OreHunter extends Module {
 
         if (showSurvey.get()) {
             for (BlockPos pos : surveyedOres) {
+                if (mc.player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > (double) espRange.get() * espRange.get()) continue;
                 event.renderer.box(
                     pos,
                     oreColor.get(),
